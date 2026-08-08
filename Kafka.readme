@@ -97,7 +97,7 @@ Open a new terminal:
 
 ```bash
 cd /home/gt/git/GT/kafka
-mvn -pl producer-service -am spring-boot:run
+cd producer-service && mvn spring-boot:run
 ```
 
 This starts the producer app on:
