@@ -1,0 +1,16 @@
+server:
+  port: 8087
+spring:
+  application:
+    name: payment-service
+  kafka:
+    bootstrap-servers: localhost:19092,localhost:19093,localhost:19094
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: dev.gt.kafka.lab.common
+        spring.json.value.default.type: dev.gt.kafka.lab.common.OrderEvent
+management.endpoints.web.exposure.include: health,info,prometheus,metrics

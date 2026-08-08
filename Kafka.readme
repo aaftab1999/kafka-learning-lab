@@ -1,0 +1,386 @@
+You do not need to install Kafka separately. Docker will run Kafka for you.
+
+Your setup is:
+
+- Docker runs the Kafka cluster: 3 Kafka brokers in KRaft mode
+- Java 21 runs your Spring Boot apps: producer, consumer, inventory, payment, etc.
+- Maven builds/runs the Java project
+- Kafka UI, Prometheus, Grafana also run in Docker
+
+I checked your machine: Java 21, Docker, Docker Compose, Maven, and scripts are all present. You are ready.
+
+**Mental Model**
+
+Kafka is like a durable event log.
+
+```text
+producer-service
+  -> writes OrderEvent to topic lab.orders.v1
+  -> Kafka stores it in partitions
+  -> consumer-service reads it later using a consumer group
+```
+
+Important words:
+
+- `Broker`: one Kafka server
+- `Cluster`: multiple brokers together
+- `Topic`: named stream, like `lab.orders.v1`
+- `Partition`: ordered log inside a topic
+- `Offset`: position of a message inside a partition
+- `Producer`: writes messages
+- `Consumer`: reads messages
+- `Consumer group`: lets multiple consumers share work
+- `KRaft`: modern Kafka metadata mode, no ZooKeeper
+
+**1. Start Kafka**
+
+From project root:
+
+```bash
+cd /home/gt/git/GT/kafka
+scripts/up.sh
+```
+
+This starts:
+
+```text
+kafka-1
+kafka-2
+kafka-3
+kafka-ui
+postgres
+prometheus
+grafana
+jmx exporter
+```
+
+Check containers:
+
+```bash
+docker compose ps
+```
+
+Open:
+
+```text
+Kafka UI:   http://localhost:8080
+Prometheus: http://localhost:9090
+Grafana:    http://localhost:3000
+Login:      admin/admin
+```
+
+**2. See Kafka Logs**
+
+All logs:
+
+```bash
+docker compose logs -f
+```
+
+Only Kafka broker 1:
+
+```bash
+docker compose logs -f kafka-1
+```
+
+Kafka UI logs:
+
+```bash
+docker compose logs -f kafka-ui
+```
+
+Stop watching logs with `Ctrl+C`.
+
+**3. Start Producer Service**
+
+Open a new terminal:
+
+```bash
+cd /home/gt/git/GT/kafka
+mvn -pl producer-service -am spring-boot:run
+```
+
+This starts the producer app on:
+
+```text
+http://localhost:8081
+```
+
+The producer exposes this REST endpoint:
+
+```text
+POST /orders
+```
+
+That endpoint writes an event to Kafka.
+
+**4. Produce Your First Message**
+
+Open another terminal:
+
+```bash
+cd /home/gt/git/GT/kafka
+scripts/produce-order.sh order-1 SKU-1
+```
+
+You should see JSON similar to:
+
+```json
+{
+  "topic": "lab.orders.v1",
+  "partition": 2,
+  "offset": 0,
+  "timestamp": 123456789
+}
+```
+
+Meaning:
+
+- Kafka accepted your message
+- It stored it in topic `lab.orders.v1`
+- It chose a partition
+- It assigned an offset
+
+You can also produce manually:
+
+```bash
+curl -X POST http://localhost:8081/orders \
+  -H 'content-type: application/json' \
+  -d '{
+    "orderId": "order-2",
+    "customerId": "customer-1",
+    "sku": "SKU-1",
+    "quantity": 1,
+    "amount": 99.95
+  }'
+```
+
+**5. Start Consumer Service**
+
+Open another terminal:
+
+```bash
+cd /home/gt/git/GT/kafka
+mvn -pl consumer-service -am spring-boot:run
+```
+
+Now produce again:
+
+```bash
+scripts/produce-order.sh order-3 SKU-1
+```
+
+In the consumer terminal, you should see logs like:
+
+```text
+Consumed order key=order-3 partition=... offset=... event=...
+```
+
+That is the full flow:
+
+```text
+curl -> producer-service -> Kafka topic -> consumer-service
+```
+
+**6. List Topics**
+
+```bash
+scripts/topics.sh
+```
+
+You should see topics like:
+
+```text
+lab.orders.v1
+lab.orders.dlq.v1
+```
+
+Describe the main topic:
+
+```bash
+scripts/describe-topic.sh lab.orders.v1
+```
+
+This shows partitions, leaders, replicas, and ISR.
+
+Key idea:
+
+```text
+Leader  = broker currently handling reads/writes for that partition
+Replicas = brokers storing copies
+ISR = in-sync replicas, replicas caught up with leader
+```
+
+**7. See Consumer Groups**
+
+```bash
+scripts/consumer-groups.sh
+```
+
+This shows committed offsets and lag.
+
+Lag means:
+
+```text
+messages in Kafka not yet processed by that consumer group
+```
+
+**8. Try Dead Letter Queue**
+
+The consumer intentionally treats SKU `POISON` as a bad message.
+
+Produce one:
+
+```bash
+scripts/produce-order.sh order-poison POISON
+```
+
+Consumer logs should say it is sending the failed record to DLQ.
+
+Check DLQ topic:
+
+```bash
+scripts/describe-topic.sh lab.orders.dlq.v1
+```
+
+DLQ means Dead Letter Queue: a topic where bad/unprocessable messages go so they do not block normal processing.
+
+**9. Read Messages Directly from Kafka**
+
+You can use Kafka CLI inside the Docker container.
+
+Read from beginning of main topic:
+
+```bash
+docker exec -it kafka-1 kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 \
+  --topic lab.orders.v1 \
+  --from-beginning
+```
+
+Produce from Kafka CLI directly:
+
+```bash
+docker exec -it kafka-1 kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 \
+  --topic lab.orders.v1
+```
+
+But for this project, prefer `scripts/produce-order.sh`, because it sends proper JSON through your Java producer.
+
+**10. Understand KRaft**
+
+This project uses KRaft mode. That means Kafka runs without ZooKeeper.
+
+Old Kafka:
+
+```text
+Kafka brokers + ZooKeeper
+```
+
+Modern Kafka:
+
+```text
+Kafka brokers + internal controller quorum
+```
+
+In your `docker-compose.yml`, each Kafka node has:
+
+```text
+KAFKA_ENABLE_KRAFT=yes
+KAFKA_CFG_PROCESS_ROLES=broker,controller
+KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+```
+
+So all three nodes are both:
+
+```text
+broker     -> stores and serves Kafka data
+controller -> participates in metadata decisions
+```
+
+**11. Break One Broker**
+
+Try this after the topic exists:
+
+```bash
+scripts/kill-broker.sh kafka-1
+```
+
+Then inspect topic:
+
+```bash
+scripts/describe-topic.sh lab.orders.v1
+```
+
+Kafka should move leadership where needed.
+
+Restart broker:
+
+```bash
+docker start kafka-1
+```
+
+Check containers:
+
+```bash
+docker compose ps
+```
+
+**12. See Kafka Disk Files**
+
+```bash
+scripts/show-log-dirs.sh
+```
+
+Kafka stores topic partitions as log files on disk. This is why Kafka is often described as a distributed commit log.
+
+**13. Stop Everything**
+
+Stop containers but keep data:
+
+```bash
+scripts/down.sh
+```
+
+Reset everything, including Kafka data:
+
+```bash
+scripts/reset.sh
+```
+
+Use `reset.sh` only when you want a fresh lab.
+
+**Recommended Learning Order**
+
+Run this exact sequence first:
+
+```bash
+cd /home/gt/git/GT/kafka
+scripts/up.sh
+mvn -pl producer-service -am spring-boot:run
+```
+
+Then in terminal 2:
+
+```bash
+cd /home/gt/git/GT/kafka
+mvn -pl consumer-service -am spring-boot:run
+```
+
+Then in terminal 3:
+
+```bash
+cd /home/gt/git/GT/kafka
+scripts/produce-order.sh order-1 SKU-1
+scripts/topics.sh
+scripts/describe-topic.sh lab.orders.v1
+scripts/consumer-groups.sh
+```
+
+After that, read these two files:
+
+- [docs/CURRICULUM.md](/home/gt/git/GT/kafka/docs/CURRICULUM.md)
+- [docs/CODE_WALKTHROUGH.md](/home/gt/git/GT/kafka/docs/CODE_WALKTHROUGH.md)
+
+Your first target should be simple: produce one order, consume one order, find it in Kafka UI, and explain topic, partition, offset, key, and consumer group in your own words. Once that clicks, the advanced Kafka pieces become much less mysterious.
