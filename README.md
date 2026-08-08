@@ -64,3 +64,6 @@ Useful URLs:
 Start with [docs/CURRICULUM.md](docs/CURRICULUM.md), then keep [docs/CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md) beside you while reading the Java and YAML.
 
 Do not rush the phases. Kafka gets confusing when topics, partitions, replication, offsets, retention, idempotence, and transactions blur together. This lab keeps them separate until you can explain each one under interview pressure.
+=======
+# kafka-learning-lab
+
