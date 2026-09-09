@@ -5,7 +5,7 @@ spring:
   application:
     name: producer-service
   kafka:
-    bootstrap-servers: localhost:19092,localhost:19093,localhost:19094
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
@@ -18,6 +18,9 @@ spring:
         max.in.flight.requests.per.connection: 5
         delivery.timeout.ms: 120000
         request.timeout.ms: 30000
+        security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        sasl.mechanism: ${KAFKA_SASL_MECHANISM:PLAIN}
+        sasl.jaas.config: ${KAFKA_JAAS_CONFIG:}
     admin:
       auto-create: true
 

@@ -1,6 +1,10 @@
-You do not need to install Kafka separately. Docker will run Kafka for you.
+You do not need to install Kafka separately. Docker runs the local Kafka cluster, or you can use Aiven managed Kafka.
 
-Your setup is:
+## Setup Options
+
+### Option A: Local Kafka (Docker)
+
+Your local setup:
 
 - Docker runs the Kafka cluster: 3 Kafka brokers in KRaft mode
 - Java 21 runs your Spring Boot apps: producer, consumer, inventory, payment, etc.
@@ -69,29 +73,7 @@ Grafana:    http://localhost:3000
 Login:      admin/admin
 ```
 
-**2. See Kafka Logs**
-
-All logs:
-
-```bash
-docker compose logs -f
-```
-
-Only Kafka broker 1:
-
-```bash
-docker compose logs -f kafka-1
-```
-
-Kafka UI logs:
-
-```bash
-docker compose logs -f kafka-ui
-```
-
-Stop watching logs with `Ctrl+C`.
-
-**3. Start Producer Service**
+**2. Start Producer Service**
 
 Open a new terminal:
 
@@ -114,7 +96,7 @@ POST /orders
 
 That endpoint writes an event to Kafka.
 
-**4. Produce Your First Message**
+**3. Produce Your First Message**
 
 Open another terminal:
 
@@ -141,21 +123,7 @@ Meaning:
 - It chose a partition
 - It assigned an offset
 
-You can also produce manually:
-
-```bash
-curl -X POST http://localhost:8081/orders \
-  -H 'content-type: application/json' \
-  -d '{
-    "orderId": "order-2",
-    "customerId": "customer-1",
-    "sku": "SKU-1",
-    "quantity": 1,
-    "amount": 99.95
-  }'
-```
-
-**5. Start Consumer Service**
+**4. Start Consumer Service**
 
 Open another terminal:
 
@@ -182,7 +150,7 @@ That is the full flow:
 curl -> producer-service -> Kafka topic -> consumer-service
 ```
 
-**6. List Topics**
+**5. List Topics**
 
 ```bash
 scripts/topics.sh
@@ -203,15 +171,7 @@ scripts/describe-topic.sh lab.orders.v1
 
 This shows partitions, leaders, replicas, and ISR.
 
-Key idea:
-
-```text
-Leader  = broker currently handling reads/writes for that partition
-Replicas = brokers storing copies
-ISR = in-sync replicas, replicas caught up with leader
-```
-
-**7. See Consumer Groups**
+**6. See Consumer Groups**
 
 ```bash
 scripts/consumer-groups.sh
@@ -219,13 +179,7 @@ scripts/consumer-groups.sh
 
 This shows committed offsets and lag.
 
-Lag means:
-
-```text
-messages in Kafka not yet processed by that consumer group
-```
-
-**8. Try Dead Letter Queue**
+**7. Try Dead Letter Queue**
 
 The consumer intentionally treats SKU `POISON` as a bad message.
 
@@ -243,9 +197,7 @@ Check DLQ topic:
 scripts/describe-topic.sh lab.orders.dlq.v1
 ```
 
-DLQ means Dead Letter Queue: a topic where bad/unprocessable messages go so they do not block normal processing.
-
-**9. Read Messages Directly from Kafka**
+**8. Read Messages Directly from Kafka**
 
 You can use Kafka CLI inside the Docker container.
 
@@ -266,9 +218,7 @@ docker exec -it kafka-1 kafka-console-producer.sh \
   --topic lab.orders.v1
 ```
 
-But for this project, prefer `scripts/produce-order.sh`, because it sends proper JSON through your Java producer.
-
-**10. Understand KRaft**
+**9. Understand KRaft**
 
 This project uses KRaft mode. That means Kafka runs without ZooKeeper.
 
@@ -299,7 +249,7 @@ broker     -> stores and serves Kafka data
 controller -> participates in metadata decisions
 ```
 
-**11. Break One Broker**
+**10. Break One Broker**
 
 Try this after the topic exists:
 
@@ -327,7 +277,7 @@ Check containers:
 docker compose ps
 ```
 
-**12. See Kafka Disk Files**
+**11. See Kafka Disk Files**
 
 ```bash
 scripts/show-log-dirs.sh
@@ -335,7 +285,7 @@ scripts/show-log-dirs.sh
 
 Kafka stores topic partitions as log files on disk. This is why Kafka is often described as a distributed commit log.
 
-**13. Stop Everything**
+**12. Stop Everything**
 
 Stop containers but keep data:
 
@@ -351,7 +301,60 @@ scripts/reset.sh
 
 Use `reset.sh` only when you want a fresh lab.
 
-**Recommended Learning Order**
+---
+
+### Option B: Aiven Managed Kafka
+
+If your machine has limited RAM, run Kafka on Aiven instead of Docker.
+
+**Setup**
+
+1. Create an Aiven Kafka service at https://console.aiven.io
+2. Copy the Service URI (e.g. `kafka://user:pass@host:port`)
+3. Set environment variables:
+
+```bash
+export KAFKA_BOOTSTRAP_SERVERS=<host>:<port>
+export KAFKA_USER=<aiven-username>
+export KAFKA_PASSWORD=<aiven-password>
+export KAFKA_SECURITY_PROTOCOL=SASL_SSL
+export KAFKA_SASL_MECHANISM=SCRAM-SHA-256
+export KAFKA_JAAS_CONFIG="org.apache.kafka.common.security.scram.ScramLoginModule required username=\"${KAFKA_USER}\" password=\"${KAFKA_PASSWORD}\";"
+export KAFKA_TOPIC_REPLICAS=1
+```
+
+4. Start local services only (no Kafka containers):
+
+```bash
+scripts/up.sh
+```
+
+5. Start any Spring Boot service:
+
+```bash
+mvn -pl producer-service -am spring-boot:run
+```
+
+Topics are auto-created with `replicas=1` and `min.insync.replicas=1`.
+
+**Managing Topics on Aiven**
+
+- Use Aiven Console (web UI) for topic management
+- Or install Aiven CLI: `avn kafka topic list`
+- Or install Kafka CLI locally and use `scripts/topics.sh` (requires `kafka-topics.sh` in PATH)
+
+**Switching Back**
+
+```bash
+unset KAFKA_BOOTSTRAP_SERVERS
+unset KAFKA_USER
+unset KAFKA_PASSWORD
+scripts/up.sh
+```
+
+---
+
+## Recommended Learning Order
 
 Run this exact sequence first:
 
@@ -382,5 +385,3 @@ After that, read these two files:
 
 - [docs/CURRICULUM.md](/home/gt/git/GT/kafka/docs/CURRICULUM.md)
 - [docs/CODE_WALKTHROUGH.md](/home/gt/git/GT/kafka/docs/CODE_WALKTHROUGH.md)
-
-Your first target should be simple: produce one order, consume one order, find it in Kafka UI, and explain topic, partition, offset, key, and consumer group in your own words. Once that clicks, the advanced Kafka pieces become much less mysterious.

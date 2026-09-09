@@ -4,7 +4,7 @@ spring:
   application:
     name: notification-service
   kafka:
-    bootstrap-servers: localhost:19092,localhost:19093,localhost:19094
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
     consumer:
       auto-offset-reset: earliest
       enable-auto-commit: false
@@ -13,4 +13,8 @@ spring:
       properties:
         spring.json.trusted.packages: dev.gt.kafka.lab.common
         spring.json.value.default.type: dev.gt.kafka.lab.common.OrderEvent
+    properties:
+      security.protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+      sasl.mechanism: ${KAFKA_SASL_MECHANISM:PLAIN}
+      sasl.jaas.config: ${KAFKA_JAAS_CONFIG:}
 management.endpoints.web.exposure.include: health,info,prometheus,metrics
